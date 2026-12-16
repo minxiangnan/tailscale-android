@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"tailscale.com/health"
+	"tailscale.com/ipn"
 	"tailscale.com/logpolicy"
 	"tailscale.com/logtail"
 	"tailscale.com/logtail/filch"
@@ -29,6 +30,18 @@ const (
 	loginMethodPrefKey       = "loginmethod"
 	customLoginServerPrefKey = "customloginserver"
 )
+
+func (a *App) MachinePublicKey() (string, error) {
+	raw, err := a.store.ReadState(ipn.MachineKeyStateKey)
+	if err != nil {
+		return "", err
+	}
+	var private key.MachinePrivate
+	if err := private.UnmarshalText(raw); err != nil {
+		return "", err
+	}
+	return private.Public().String(), nil
+}
 
 func newApp(dataDir, directFileRoot string, hardwareAttestationPref bool, appCtx AppContext) Application {
 	a := &App{

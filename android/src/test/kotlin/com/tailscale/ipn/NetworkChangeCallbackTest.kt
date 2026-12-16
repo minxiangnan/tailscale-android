@@ -9,6 +9,17 @@ import org.junit.Test
 
 class NetworkChangeCallbackTest {
   @Test
+  fun autoPrefersWifiButFixedModesWaitForTheirOwnNetwork() {
+    assertEquals("wifi", pickShareNetwork(Mode.AUTO, "wifi", "mobile"))
+    assertEquals("mobile", pickShareNetwork(Mode.AUTO, null, "mobile"))
+    assertNull(pickShareNetwork(Mode.AUTO, null, null))
+    assertEquals("mobile", pickShareNetwork(Mode.MOBILE, "wifi", "mobile"))
+    assertNull(pickShareNetwork(Mode.MOBILE, "wifi", null))
+    assertEquals("wifi", pickShareNetwork(Mode.WIFI, "wifi", "mobile"))
+    assertNull(pickShareNetwork(Mode.WIFI, null, "mobile"))
+  }
+
+  @Test
   fun prefersValidatedNetworkWithDns() {
     val result =
         pickPreferredNetwork(

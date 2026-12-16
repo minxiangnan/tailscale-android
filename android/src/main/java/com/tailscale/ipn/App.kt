@@ -365,8 +365,10 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
   }
 
   override fun isClientLoggingEnabled(): Boolean {
-    return getIsClientLoggingEnabled()
+    return !isMobileShare() && getIsClientLoggingEnabled()
   }
+
+  override fun isMobileShare() = BuildConfig.APPLICATION_ID == "top.monite.link"
 
   @Serializable
   data class AddrJson(
@@ -509,7 +511,8 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
 
   override fun bindSocketToNetwork(fd: Int): Boolean {
     val net =
-        NetworkChangeCallback.cachedDefaultNetwork
+        (if (isMobileShare()) connectivityManager.boundNetworkForProcess
+        else NetworkChangeCallback.cachedDefaultNetwork)
             ?: run {
               TSLog.d(TAG, "bindSocketToActiveNetwork: no cached default network; noop")
               return false
@@ -699,6 +702,7 @@ open class UninitializedApp : Application() {
   }
 
   fun notifyStatus(notification: Notification) {
+    if (BuildConfig.APPLICATION_ID == "top.monite.link") return
     if (
         ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -720,6 +724,7 @@ open class UninitializedApp : Application() {
       hideDisconnectAction: Boolean,
       exitNodeName: String? = null,
   ): Notification {
+    shareNotification?.let { return it() }
     val title = getString(if (vpnRunning) R.string.connected else R.string.not_connected)
     val message =
         if (vpnRunning && exitNodeName != null) {

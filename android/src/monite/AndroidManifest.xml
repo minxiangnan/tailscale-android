@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <application android:label="Monite Link" android:icon="@drawable/link_icon" android:roundIcon="@drawable/link_icon" tools:replace="android:label,android:icon,android:roundIcon">
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/monite_updates" />
+    </provider>
+    <activity android:name="MainActivity" tools:node="remove"/>
+    <activity android:name="AutomationActivity" tools:node="remove"/>
+    <activity android:name="ShareActivity" tools:node="remove"/>
+    <receiver android:name="IPNReceiver" tools:node="remove"/>
+    <service android:name=".QuickToggleService" tools:node="remove"/>
+    <service android:name=".IPNService">
+      <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false"/>
+    </service>
+    <activity android:name=".LinkActivity" android:exported="true" android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

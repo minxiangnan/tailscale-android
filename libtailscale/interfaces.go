@@ -18,6 +18,8 @@ func Start(dataDir, directFileRoot string, hwAttestationPref bool, appCtx AppCon
 // AppContext provides a context within which the Application is running. This
 // context is a hook into functionality that's implemented on the Java side.
 type AppContext interface {
+	IsMobileShare() bool
+
 	// Log logs the given tag and logLine
 	Log(tag, logLine string)
 
@@ -125,6 +127,11 @@ type ParcelFileDescriptor interface {
 // Application encapsulates the running Tailscale Application. There is only a
 // single instance of Application per Android application.
 type Application interface {
+	SetShareActive(active bool)
+	ShareUploadBytes() int64
+	ShareDownloadBytes() int64
+	MachinePublicKey() (string, error)
+
 	// CallLocalAPI provides a mechanism for calling Tailscale's HTTP localapi
 	// without having to call over the network.
 	CallLocalAPI(timeoutMillis int, method, endpoint string, body InputStream) (LocalAPIResponse, error)

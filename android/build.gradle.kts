@@ -62,7 +62,16 @@ android {
           "proguard-rules.pro",
       )
     }
+    create("monite") {
+      initWith(getByName("release"))
+      matchingFallbacks += "release"
+    }
   }
+  sourceSets.getByName("monite").kotlin.srcDir("src/release/java")
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("monite")) {
+  it.applicationId.set("top.monite.link")
 }
 
 dependencies {

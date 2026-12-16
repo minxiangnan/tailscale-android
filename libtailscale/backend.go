@@ -41,6 +41,7 @@ import (
 )
 
 type App struct {
+	sharing sharingSession
 	dataDir string
 
 	// passes along SAF file information for the taildrop manager
@@ -269,6 +270,9 @@ func (a *App) runBackend(ctx context.Context, hardwareAttestation bool) error {
 			})
 			netns.SetAndroidBindToNetworkFunc(func(fd int) error {
 				if ok := a.appCtx.BindSocketToNetwork(int32(fd)); !ok {
+					if a.appCtx.IsMobileShare() {
+						return errors.New("mobile network unavailable")
+					}
 					log.Printf("[unexpected] IPNService.bindSocketToNetwork(%d) returned false", fd)
 				}
 				return nil
@@ -410,6 +414,9 @@ func (a *App) newBackend(dataDir string, appCtx AppContext, store *stateStore,
 	sys.Set(ns)
 	ns.ProcessLocalIPs = false // let Android kernel handle it; VpnBuilder sets this up
 	ns.ProcessSubnets = true   // for Android-being-an-exit-node support
+	if appCtx.IsMobileShare() {
+		ns.GetTCPHandlerForFlow = a.shareTCP
+	}
 	sys.NetstackRouter.Set(true)
 	if w, ok := sys.Tun.GetOK(); ok {
 		w.Start()
@@ -434,6 +441,13 @@ func (a *App) newBackend(dataDir string, appCtx AppContext, store *stateStore,
 	b.backend = lb
 	b.sys = sys
 	go func() {
+		if a.appCtx.IsMobileShare() {
+			// Exit routes persist across process restarts. Require a new local consent first.
+			_, err := lb.EditPrefs(&ipn.MaskedPrefs{WantRunningSet: true, AdvertiseRoutesSet: true})
+			if err != nil {
+				panic(err)
+			}
+		}
 		err := lb.Start(ipn.Options{})
 		if err != nil {
 			log.Printf("Failed to start LocalBackend, panicking: %s", err)

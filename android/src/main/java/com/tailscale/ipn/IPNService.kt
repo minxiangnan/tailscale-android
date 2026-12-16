@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import libtailscale.Libtailscale
 
+internal var shareNotification: (() -> android.app.Notification)? = null
+internal var stopShare: (() -> Unit)? = null
+
 open class IPNService : VpnService(), libtailscale.IPNService {
   private val TAG = "IPNService"
   private val randomID: String = UUID.randomUUID().toString()
@@ -46,7 +49,11 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
-      when (intent?.action) {
+      if (app.isMobileShare() && (stopShare == null || intent?.action == ACTION_STOP_VPN)) {
+        stopShare?.invoke()
+        stopSelf()
+        START_NOT_STICKY
+      } else when (intent?.action) {
         ACTION_STOP_VPN -> {
           app.setWantRunning(false)
           close()
@@ -121,6 +128,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
   }
 
   override fun onRevoke() {
+    stopShare?.invoke()
     // VPN permission was granted to another app, so tell the Go backend and then set prepared to be
     // false so that when user attempts to connect again, VpnService.prepare() is called
     app.setWantRunning(false)
@@ -167,7 +175,7 @@ open class IPNService : VpnService(), libtailscale.IPNService {
     return PendingIntent.getActivity(
         this,
         0,
-        Intent(this, MainActivity::class.java),
+        packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
   }

@@ -22,6 +22,14 @@ internal data class NetworkCandidate<T>(
     val nonMetered: Boolean,
 )
 
+internal enum class Mode { AUTO, WIFI, MOBILE }
+
+internal fun <T> pickShareNetwork(mode: Mode, wifi: T?, mobile: T?): T? = when (mode) {
+  Mode.AUTO -> wifi ?: mobile
+  Mode.WIFI -> wifi
+  Mode.MOBILE -> mobile
+}
+
 internal fun <T> pickPreferredNetwork(candidates: List<NetworkCandidate<T>>): T? {
   fun pick(requireValidated: Boolean, requireDNS: Boolean): T? {
     val matching = candidates.filter {
@@ -54,6 +62,12 @@ object NetworkChangeCallback {
 
   // All currently active non-VPN networks we know about.
   private val activeNetworks = mutableMapOf<Network, NetworkInfo>()
+  private var shareMode: Mode? = null
+
+  internal fun setShareMode(mode: Mode?, dns: DnsConfig) = lock.withLock {
+    shareMode = mode
+    if (recomputeDefaultNetworkLocked("sharing")) maybeUpdateDNSConfig("sharing", dns)
+  }
   private var lastPublishedNetwork: PublishedNetwork? = null
 
   // Cached chosen default network for outbound sockets.
@@ -147,6 +161,15 @@ object NetworkChangeCallback {
     )
   }
 
+  private fun usable(transport: Int) = activeNetworks.entries.firstOrNull { (_, info) ->
+    info.caps.hasTransport(transport) &&
+      info.caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+      info.caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      info.caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+  }?.key
+
+  internal fun availableNetwork(transport: Int) = lock.withLock { usable(transport) }
+
   // pickDefaultNetwork returns a non-VPN network to use as the 'default'
   // network; one that is used as a gateway to the internet and from which we
   // obtain our DNS servers.
@@ -163,6 +186,9 @@ object NetworkChangeCallback {
   // https://developer.android.com/develop/connectivity/network-ops/reading-network-state,
   // newly available networks may be usable before Android has finished validating them.
   private fun pickDefaultNetwork(): Network? {
+    shareMode?.let { mode ->
+      return pickShareNetwork(mode, usable(NetworkCapabilities.TRANSPORT_WIFI), usable(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }
     return pickPreferredNetwork(
         activeNetworks.map { (network, info) ->
           NetworkCandidate(
