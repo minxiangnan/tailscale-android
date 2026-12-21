@@ -252,6 +252,12 @@ def test_reinstall_keeps_device(client, monkeypatch):
         ).is_success
     )
 
+    pinned = []
+    monkeypatch.setattr(
+        main.control,
+        "pin_ip",
+        lambda node_id, v4, v6=None: (pinned.append((node_id, v4, v6)) or True),
+    )
     fresh = Phone(client)
     state["name"] = "ml-" + fresh.owner[:20]
     response = client.post(activate, json=fresh.activation(phone.code))
@@ -262,6 +268,8 @@ def test_reinstall_keeps_device(client, monkeypatch):
     assert devices[0]["id"] == fresh.owner
     assert devices[0]["name"] == name
     assert devices[0]["note"] == "仓库手机"
+    assert devices[0]["ip"] == "100.110.0.30"
+    assert pinned == [("31", "100.110.0.30", None)]
     with db.Session(db.engine) as session:
         assert session.get(db.Device, fresh.owner).credential == credential
         assert session.get(db.Device, phone.owner) is None

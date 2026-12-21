@@ -1,0 +1,41 @@
+name: monite-link
+x-base: &base
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '3'}
+services:
+  headscale:
+    <<: *base
+    image: headscale/headscale:0.29.8
+    command: serve
+    ports: ["3478:3478/udp"]
+    volumes:
+      - ./headscale:/etc/headscale:ro
+      - ./data/headscale:/var/lib/headscale
+  edge:
+    <<: *base
+    image: caddy:2.10.2-alpine
+    ports: ["80:80", "9443:9443", "9444:9444"]
+    networks:
+      default:
+        aliases: [ts.monite.top]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ../frontend/dist:/srv/admin:ro
+  backend:
+    <<: *base
+    image: monite-link-api:1.1.0
+    build: ../backend
+    volumes:
+      - ./data/api:/data
+      - ./secrets:/run/keys:ro
+      - ./data/headscale:/var/lib/headscale
+  gateway:
+    <<: *base
+    image: monite-link-gateway:1.0.0
+    build: ../gateway
+    volumes:
+      - ./data/gateways:/data
+      - ./secrets/gateway:/run/gateway:ro

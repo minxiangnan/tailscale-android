@@ -217,14 +217,26 @@ def activate(body: Activation, req: Request, db: DB):
             db.add(inv)
             db.flush()
         old = device
+        keep = None
+        if old is not None:
+            try:
+                previous = control.hs(f"node/{old.node}")["node"]
+                addresses = previous.get("ipAddresses", [])
+                keep = (old.ip, next((a for a in addresses if ":" in a), None))
+            except HTTPException:
+                keep = (old.ip, None)
         node = join_node(owner, body, old.node if old else None)
         ip = next(ip for ip in node["ipAddresses"] if ":" not in ip)
+        node_id = str(node["id"])
+        if old is not None and old.node != node_id and keep is not None:
+            if control.pin_ip(node_id, keep[0], keep[1]):
+                ip = keep[0]
         dropped = []
         if old is None:
             device = Device(
                 id=owner,
                 name=inv.name,
-                node=str(node["id"]),
+                node=node_id,
                 ip=ip,
                 machine=node["machineKey"],
                 credential=str(uuid4()),
@@ -238,7 +250,7 @@ def activate(body: Activation, req: Request, db: DB):
             device = Device(
                 id=owner,
                 name=old.name,
-                node=str(node["id"]),
+                node=node_id,
                 ip=ip,
                 machine=node["machineKey"],
                 credential=old.credential,
@@ -259,7 +271,7 @@ def activate(body: Activation, req: Request, db: DB):
             label = db.get(DeviceLabel, owner)
         else:
             device = old
-            device.node = str(node["id"])
+            device.node = node_id
             device.ip = ip
             device.machine = node["machineKey"]
             device.shared = False
