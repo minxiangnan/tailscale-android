@@ -36,6 +36,7 @@ internal object Sharing {
   private val client by lazy { Client(app.applicationScope) }
   val paired = MutableStateFlow(storage.getBoolean("paired", false))
   val deviceNumber = MutableStateFlow(storage.getString("deviceNumber", null))
+  val userStopped = MutableStateFlow(storage.getBoolean("userStopped", false))
 
   suspend fun loadDeviceCode() =
       withContext(Dispatchers.IO) {
@@ -325,6 +326,8 @@ internal object Sharing {
     val code = deviceNumber.value ?: return
     if (job?.isCompleted == false) return
 
+    storage.edit().putBoolean("userStopped", false).apply()
+    userStopped.value = false
     dismissStop()
     reconnect.set(false)
     state.value = R.string.ml_connecting
@@ -473,6 +476,8 @@ internal object Sharing {
   }
 
   private fun stop() {
+    storage.edit().putBoolean("userStopped", true).apply()
+    userStopped.value = true
     dismissStop()
     reconnect.set(false)
     remoteGrant.value = null

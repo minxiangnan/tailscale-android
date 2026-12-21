@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 class LinkActivity : ComponentActivity() {
   companion object {
@@ -103,7 +106,33 @@ class LinkActivity : ComponentActivity() {
             Sharing.state.value = R.string.ml_permission
           }
         }
+    fun begin() {
+      requesting = true
+      Sharing.state.value = 0
+      if (NotificationManagerCompat.from(this@LinkActivity).areNotificationsEnabled())
+          requestVpn()
+      else if (Build.VERSION.SDK_INT >= 33)
+          notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+      else {
+        requesting = false
+        Sharing.state.value = R.string.ml_permission
+      }
+    }
     LaunchedEffect(paired, number) { if (number == null) Sharing.loadDeviceCode() }
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
+    val userStopped by Sharing.userStopped.collectAsState()
+    LaunchedEffect(number, userStopped) {
+      if (number == null || userStopped || autoStarted) return@LaunchedEffect
+      if (Sharing.running.value || requesting) return@LaunchedEffect
+      autoStarted = true
+      repeat(3) {
+        begin()
+        snapshotFlow { running to requesting }.first { (sharing, asking) -> sharing || !asking }
+        if (Sharing.running.value || Sharing.userStopped.value) return@LaunchedEffect
+        if (Sharing.state.value == R.string.ml_permission) return@LaunchedEffect
+        delay(5000)
+      }
+    }
     val active = running && status == R.string.ml_active
     Column(
         Modifier.safeDrawingPadding()
@@ -134,18 +163,7 @@ class LinkActivity : ComponentActivity() {
           ReleaseUpdates(deferPrompt = stopping || requesting)
         }
         DashboardMetrics(number, active)
-        SharingControl(running, requesting, status, number != null) {
-          requesting = true
-          Sharing.state.value = 0
-          if (NotificationManagerCompat.from(this@LinkActivity).areNotificationsEnabled())
-              requestVpn()
-          else if (Build.VERSION.SDK_INT >= 33)
-              notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-          else {
-            requesting = false
-            Sharing.state.value = R.string.ml_permission
-          }
-        }
+        SharingControl(running, requesting, status, number != null, ::begin)
         if (!running && status != 0)
             Text(stringResource(status), color = MaterialTheme.colorScheme.error)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
