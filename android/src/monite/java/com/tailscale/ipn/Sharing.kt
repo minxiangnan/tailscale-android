@@ -41,7 +41,14 @@ internal object Sharing {
   suspend fun loadDeviceCode() =
       withContext(Dispatchers.IO) {
         try {
-          deviceNumber.value = LinkApi.deviceCode()
+          val current = LinkApi.deviceCode()
+          val previous = storage.getString("deviceNumber", null)
+          if (previous != null && previous != current) {
+            storage.edit().remove("paired").remove("deviceNumber").apply()
+            paired.value = false
+          }
+          storage.edit().putString("deviceNumber", current).apply()
+          deviceNumber.value = current
         } catch (e: java.security.GeneralSecurityException) {
           state.value = R.string.ml_key_error
         }
@@ -422,7 +429,16 @@ internal object Sharing {
                         else -> R.string.ml_joined
                       }
                 } catch (e: java.io.IOException) {
-                  if (e is Rejected) throw e
+                  if (e is Rejected && e.status == 403 && e.endpoint == "heartbeat") {
+                    storage.edit().remove("paired").apply()
+                    paired.value = false
+                    runCatching { await<String> { client.logout(it) } }
+                    closeFlows()
+                    register(code)
+                    app.startVPN()
+                  } else if (e is Rejected) {
+                    throw e
+                  }
                   state.value = R.string.ml_exit_error
                 }
                 next =
