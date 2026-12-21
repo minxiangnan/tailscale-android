@@ -2,6 +2,7 @@ package com.tailscale.ipn
 
 import android.net.Network
 import android.os.SystemClock
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -62,7 +63,17 @@ internal object LinkApi {
 
   fun hostname() = "ml-" + fingerprint()
 
-  fun deviceCode() = fingerprint().take(12).uppercase()
+  fun deviceCode(): String {
+    val androidId =
+        Settings.Secure.getString(App.get().contentResolver, Settings.Secure.ANDROID_ID)
+    if (androidId.isNullOrBlank()) return fingerprint().take(12).uppercase()
+    val digest =
+        MessageDigest.getInstance("SHA-256")
+            .digest("monite-link-device:$androidId".toByteArray())
+            .take(10)
+            .joinToString("") { "%02x".format(it) }
+    return digest.take(12).uppercase()
+  }
 
   private fun post(path: String, body: JSONObject, via: Network? = null): JSONObject {
     val url = URL("$CONTROL/api/device/$path")

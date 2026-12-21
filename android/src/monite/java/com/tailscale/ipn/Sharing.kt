@@ -35,25 +35,21 @@ internal object Sharing {
 
   private val client by lazy { Client(app.applicationScope) }
   val paired = MutableStateFlow(storage.getBoolean("paired", false))
-  val deviceNumber = MutableStateFlow(storage.getString("deviceNumber", null))
+  val deviceNumber = MutableStateFlow<String?>(null)
   val userStopped = MutableStateFlow(storage.getBoolean("userStopped", false))
 
   suspend fun loadDeviceCode() =
       withContext(Dispatchers.IO) {
-        if (deviceNumber.value == null) {
-          try {
-            deviceNumber.value = LinkApi.deviceCode()
-          } catch (e: java.security.GeneralSecurityException) {
-            state.value = R.string.ml_key_error
-          }
+        try {
+          deviceNumber.value = LinkApi.deviceCode()
+        } catch (e: java.security.GeneralSecurityException) {
+          state.value = R.string.ml_key_error
         }
       }
 
   private fun rememberNumber(response: JSONObject) {
     val value = response.optString("number")
     if (!Regex("[0-9]{6}|[0-9A-F]{12}").matches(value)) return
-    if (value == storage.getString("deviceNumber", null)) return
-    storage.edit().putString("deviceNumber", value).apply()
     deviceNumber.value = value
   }
 

@@ -158,13 +158,13 @@ class Activation(sec.Proof):
     auth_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{12,128}$")
 
 
-def join_node(owner: str, body: Activation):
+def join_node(owner: str, body: Activation, old_node: str | None = None):
     expected = "ml-" + owner[:20]
     for stale in control.hs("node").get("nodes", []):
         if (
-            stale["name"] == expected
-            and stale["user"]["name"] == "mobile"
+            stale["user"]["name"] == "mobile"
             and stale["machineKey"] != body.machine
+            and (stale["name"] == expected or str(stale["id"]) == old_node)
         ):
             control.hs("node/" + str(stale["id"]), delete=True)
     try:
@@ -197,11 +197,14 @@ def activate(body: Activation, req: Request, db: DB):
     sec.throttle("activate", 30, 300)
     sec.throttle("activate:" + sec.source(req), 8, 300)
     owner = body.verify("activate", body.code, body.auth_id, body.machine)
-    if not secrets.compare_digest(device_code(owner), body.code):
-        raise HTTPException(403, "设备签名与设备码不匹配")
     sec.throttle("key:" + owner, 5, 300)
     with activation_lock:
-        device = db.get(Device, owner)
+        label = db.scalar(select(DeviceLabel).where(DeviceLabel.number == body.code))
+        device = db.get(Device, label.device_id) if label else db.get(Device, owner)
+        if label and device is None:
+            db.delete(label)
+            db.flush()
+            label = None
         if device and device.state == "revoked":
             raise HTTPException(403, "设备已撤销")
         inv = db.scalar(select(Invite).where(Invite.digest == sec.digest(body.code)))
@@ -213,10 +216,11 @@ def activate(body: Activation, req: Request, db: DB):
             )
             db.add(inv)
             db.flush()
-        node = join_node(owner, body)
+        old = device
+        node = join_node(owner, body, old.node if old else None)
         ip = next(ip for ip in node["ipAddresses"] if ":" not in ip)
-        rebinding = device is not None
-        if device is None:
+        dropped = []
+        if old is None:
             device = Device(
                 id=owner,
                 name=inv.name,
@@ -226,20 +230,55 @@ def activate(body: Activation, req: Request, db: DB):
                 credential=str(uuid4()),
             )
             db.add(device)
+            label = assign_label(db, device, body.code)
+        elif old.id != owner:
+            number, note = label.number, label.note
+            db.delete(label)
+            db.flush()
+            device = Device(
+                id=owner,
+                name=old.name,
+                node=str(node["id"]),
+                ip=ip,
+                machine=node["machineKey"],
+                credential=old.credential,
+                state=old.state,
+                today=old.today,
+                day=old.day,
+                total=old.total,
+                epoch=old.epoch,
+                counter=old.counter,
+            )
+            db.add(device)
+            db.flush()
+            db.add(DeviceLabel(device_id=owner, number=number, note=note))
+            db.flush()
+            dropped.append(old.id)
+            db.delete(old)
+            db.flush()
+            label = db.get(DeviceLabel, owner)
         else:
+            device = old
             device.node = str(node["id"])
             device.ip = ip
             device.machine = node["machineKey"]
             device.shared = False
             device.last_seen = 0
-        label = assign_label(db, device)
+            label = assign_label(db, device, body.code)
+            if label.number != body.code:
+                conflict = db.scalar(
+                    select(DeviceLabel).where(DeviceLabel.number == body.code)
+                )
+                if conflict is None:
+                    label.number = body.code
+            dropped.append(owner)
         inv.state = "used"
         inv.owner = owner
         inv.registration = sec.digest(body.auth_id + body.machine)
         inv.expires = now() + 300
-        audit(db, "手机激活", inv.name)
-        if rebinding:
-            drop(owner)
+        audit(db, "手机激活", device.name)
+        for stale_id in dropped:
+            drop(stale_id)
         return {"id": owner, "number": label.number}
 
 

@@ -89,8 +89,13 @@ class Phone:
 
 
 def fake_headscale(monkeypatch, owner, first_machine=machine):
-    state = {"nodes": [], "next": 30, "machine": first_machine, "accept": True}
-    expected = "ml-" + owner[:20]
+    state = {
+        "nodes": [],
+        "next": 30,
+        "machine": first_machine,
+        "accept": True,
+        "name": "ml-" + owner[:20],
+    }
 
     def hs(path, body=None, delete=False):
         if delete:
@@ -107,7 +112,7 @@ def fake_headscale(monkeypatch, owner, first_machine=machine):
                 "id": str(state["next"]),
                 "user": {"name": "mobile"},
                 "machineKey": state["machine"],
-                "name": expected,
+                "name": state["name"],
                 "ipAddresses": ["100.110.0." + str(state["next"])],
                 "availableRoutes": main.control.routes,
             }
@@ -231,6 +236,35 @@ def test_self_enrollment(client, monkeypatch):
         ),
     )
     assert response.status_code == 403
+
+
+def test_reinstall_keeps_device(client, monkeypatch):
+    phone = Phone(client)
+    state = fake_headscale(monkeypatch, phone.owner)
+    activate = "/api/device/activate"
+    assert client.post(activate, json=phone.activation(phone.code)).status_code == 200
+    with db.Session(db.engine) as session:
+        original = session.get(db.Device, phone.owner)
+        credential, name = original.credential, original.name
+    assert (
+        client.put(
+            "/api/admin/devices/" + phone.owner + "/note", json={"note": "仓库手机"}
+        ).is_success
+    )
+
+    fresh = Phone(client)
+    state["name"] = "ml-" + fresh.owner[:20]
+    response = client.post(activate, json=fresh.activation(phone.code))
+    assert response.status_code == 200
+    assert response.json()["number"] == phone.code
+    devices = client.get("/api/admin/devices").json()
+    assert len(devices) == 1
+    assert devices[0]["id"] == fresh.owner
+    assert devices[0]["name"] == name
+    assert devices[0]["note"] == "仓库手机"
+    with db.Session(db.engine) as session:
+        assert session.get(db.Device, fresh.owner).credential == credential
+        assert session.get(db.Device, phone.owner) is None
 
 
 def test_preregistered_name(client, monkeypatch):
