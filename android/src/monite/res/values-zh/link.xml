@@ -39,7 +39,7 @@
     <string name="ml_network_none">等待网络</string>
     <string name="ml_mobile">蜂窝</string>
     <string name="ml_active">共享中</string>
-    <string name="ml_hint">允许通知和 VPN 授权后会自动开始共享。</string>
+    <string name="ml_hint">点击开始共享并允许通知和 VPN 授权即可入网。</string>
     <string name="ml_disclosure">管理员可使用本机网络和公网 IP，蜂窝流量可能产生费用。可在这里或通知栏停止共享。</string>
     <string name="ml_revoked">入网失败，设备访问已被撤销。</string>
     <string name="ml_identity_error">入网失败，设备签名验证未通过。</string>

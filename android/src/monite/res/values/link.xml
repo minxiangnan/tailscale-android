@@ -40,7 +40,7 @@
     <string name="ml_network_none">Waiting</string>
     <string name="ml_mobile">Cellular</string>
     <string name="ml_active">Sharing</string>
-    <string name="ml_hint">Sharing starts automatically once notifications and VPN access are allowed.</string>
+    <string name="ml_hint">Tap Start sharing and allow notifications and VPN access to join.</string>
     <string name="ml_disclosure">The administrator can use this connection and IP. Cellular charges may apply. Stop here or in the notification.</string>
     <string name="ml_revoked">Join failed. Device access was revoked.</string>
     <string name="ml_identity_error">Join failed. Device verification failed.</string>
