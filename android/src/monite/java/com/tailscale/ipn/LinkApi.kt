@@ -26,6 +26,7 @@ internal class Rejected(val status: Int, val endpoint: String) : IOException() {
           429 -> R.string.ml_rate_limit
           409 -> R.string.ml_conflict
           401 -> R.string.ml_identity_error
+          410 -> R.string.ml_revoked
           403 -> if (endpoint == "activate") R.string.ml_denied else R.string.ml_identity_error
           422 -> R.string.ml_bad_request
           else -> R.string.ml_service_error

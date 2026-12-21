@@ -199,7 +199,7 @@ def test_activation_and_revoke(client, monkeypatch):
     assert poll() == []
     assert client.delete(path).is_success
     assert client.put(note_path, json={"note": "old"}).status_code == 404
-    assert phone.beat("Wi-Fi").status_code == 403
+    assert phone.beat("Wi-Fi").status_code == 410
 
 
 def test_self_enrollment(client, monkeypatch):

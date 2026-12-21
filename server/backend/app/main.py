@@ -304,6 +304,8 @@ def report_status(body: live.SignedReport, db: DB):
     owner, report = body.read()
     with write_lock:
         device = db.get(Device, owner)
+        if device and device.state == "revoked":
+            raise HTTPException(410, "设备访问已被撤销")
         if not device or device.state != "enabled":
             live.forget(owner)
             raise HTTPException(403)
@@ -329,7 +331,9 @@ def heartbeat(body: Beat, db: DB):
     owner = body.verify("heartbeat", "1" if body.sharing else "0", body.network)
     with write_lock:
         device = db.get(Device, owner)
-        if not device or device.state == "revoked":
+        if device and device.state == "revoked":
+            raise HTTPException(410, "设备访问已被撤销")
+        if not device:
             raise HTTPException(403)
         if device.state != "enabled":
             return {"status": "disabled"}
