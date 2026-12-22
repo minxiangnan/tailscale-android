@@ -306,9 +306,7 @@ def test_live_network_control(client):
         )
         session.commit()
     endpoint = "/api/admin/devices/" + phone.owner + "/network"
-    grant = str(uuid4())
     data = dict(mode="AUTO", transport="WIFI", grant=None, waiting=False, info=None)
-    command = dict(mode="MOBILE", grant=grant)
 
     def report():
         payload = json.dumps(data)
@@ -316,13 +314,21 @@ def test_live_network_control(client):
         return client.post("/api/device/status", json=signed)
 
     def details():
-        return client.get("/api/admin/devices").json()[0]["live"]
+        return client.get("/api/admin/devices").json()[0]
 
-    assert report().is_success
-    assert details()["info"] is None
-    assert client.post(endpoint, json=command).status_code == 409
+    assert report().json() == {"requested": None}
+    assert details()["network_mode"] == "AUTO"
+    assert details()["live"]["info"] is None
+
+    assert client.post(endpoint, json=dict(mode="MOBILE")).json() == {
+        "requested": "MOBILE",
+        "online": True,
+    }
+    assert details()["network_mode"] == "MOBILE"
+    assert details()["live"]["requested"] == "MOBILE"
+    assert report().json() == {"requested": "MOBILE"}
+
     data.update(
-        grant=grant,
         info=dict(
             model="Phone",
             android="14",
@@ -334,36 +340,25 @@ def test_live_network_control(client):
             wifi=True,
             mobile=False,
             request_ms=100,
-        ),
-    )
-    assert report().is_success
-    assert details()["info"]["battery"] == 77
-    assert client.post(endpoint, json=command).is_success
-    assert report().json()["requested"] == "MOBILE"
-    data.update(mode="MOBILE", waiting=True, transport=None)
-    assert report().json()["requested"] is None
-    assert details()["waiting"]
-    assert client.post(endpoint, json=dict(mode="WIFI", grant=grant)).is_success
-    data.update(grant=None, info=None)
-    assert report().json()["requested"] is None
-    assert client.post(endpoint, json=command).status_code == 409
-    assert details()["info"] is None
-    data.update(grant=str(uuid4()))
-    assert report().is_success
-    assert client.post(endpoint, json=command).status_code == 409
-    assert (
-        client.post(endpoint, json=dict(mode="OTHER", grant=data["grant"])).status_code
-        == 422
-    )
-    with patch("app.device_status.now", return_value=db.now() + 26):
-        assert details() is None
-        assert (
-            client.post(
-                endpoint, json=dict(mode="AUTO", grant=data["grant"])
-            ).status_code
-            == 409
         )
-    assert report().is_success
+    )
+    assert report().json() == {"requested": "MOBILE"}
+    assert details()["live"]["info"]["battery"] == 77
+
+    data.update(mode="MOBILE")
+    assert report().json() == {"requested": None}
+    assert details()["live"]["requested"] is None
+
+    data.update(mode="AUTO")
+    assert report().json() == {"requested": "MOBILE"}
+    assert client.post(endpoint, json=dict(mode="AUTO")).json() == {
+        "requested": "AUTO",
+        "online": True,
+    }
+    assert report().json() == {"requested": None}
+    assert client.post(endpoint, json=dict(mode="OTHER")).status_code == 422
+
     assert client.post("/api/admin/devices/" + phone.owner + "/disable").is_success
+    assert client.post(endpoint, json=dict(mode="MOBILE")).status_code == 409
     assert report().status_code == 403
-    assert details() is None
+    assert details()["live"] is None

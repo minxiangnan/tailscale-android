@@ -63,6 +63,7 @@ class Device(Base):
     epoch: Mapped[str] = mapped_column(default="")
     counter: Mapped[int] = mapped_column(default=0)
     cleaned: Mapped[bool] = mapped_column(default=False)
+    network_mode: Mapped[str] = mapped_column(String(8), default="AUTO")
 
     def active(self):
         return self.state == "enabled" and self.shared and self.last_seen > now() - 30

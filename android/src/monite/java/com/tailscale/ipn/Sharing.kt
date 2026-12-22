@@ -18,7 +18,6 @@ import com.tailscale.ipn.ui.model.Ipn
 import com.tailscale.ipn.ui.notifier.Notifier
 import com.tailscale.ipn.ui.util.set
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
@@ -112,18 +111,7 @@ internal object Sharing {
 
   val bytes = MutableStateFlow(0L)
   val since = MutableStateFlow(0L)
-  val mode = MutableStateFlow(Mode.valueOf(storage.getString("networkMode", Mode.AUTO.name)!!))
-  val remoteGrant = MutableStateFlow<String?>(null)
-  val diagnostics = MutableStateFlow(false)
-  val remoteMode = MutableStateFlow(false)
-
-  @Synchronized
-  fun allowRemote(allow: Boolean) {
-    remoteGrant.value = if (allow) UUID.randomUUID().toString() else null
-    if (!allow && remoteMode.value) applyMode(localMode(), false)
-  }
-
-  private fun localMode() = Mode.valueOf(storage.getString("networkMode", Mode.AUTO.name)!!)
+  val mode = MutableStateFlow(Mode.AUTO)
 
   private fun deviceInfo(wifi: Boolean, mobile: Boolean, elapsed: Long?): JSONObject {
     val battery = app.getSystemService(BatteryManager::class.java)
@@ -150,8 +138,7 @@ internal object Sharing {
       val wifi = NetworkChangeCallback.availableNetwork(NetworkCapabilities.TRANSPORT_WIFI)
       val mobile = NetworkChangeCallback.availableNetwork(NetworkCapabilities.TRANSPORT_CELLULAR)
       val selected = selectedNetwork()
-      val grant = remoteGrant.value
-      val via = selected ?: if (grant != null || diagnostics.value) wifi ?: mobile else null
+      val via = selected ?: wifi ?: mobile
       if (via != null && paired.value) {
         val transport =
             when {
@@ -161,26 +148,25 @@ internal object Sharing {
               selected == mobile -> Mode.MOBILE.name
               else -> JSONObject.NULL
             }
-        val data =
-            if (diagnostics.value)
-                deviceInfo(wifi != null, mobile != null, elapsed.takeIf { previous == via })
-            else JSONObject.NULL
         val payload =
             JSONObject()
                 .put("mode", mode.value.name)
                 .put("waiting", selected == null)
                 .put("transport", transport)
-                .put("grant", grant ?: JSONObject.NULL)
-                .put("info", data)
+                .put("grant", JSONObject.NULL)
+                .put(
+                    "info",
+                    deviceInfo(wifi != null, mobile != null, elapsed.takeIf { previous == via }),
+                )
         try {
           val response = LinkApi.status(via, payload)
           currentCoroutineContext().ensureActive()
           elapsed = response.getLong("elapsed")
           previous = via
           val requested = Mode.entries.find { it.name == response.optString("requested") }
-          if (requested != null && grant != null)
+          if (requested != null)
               synchronized(this) {
-                if (grant == remoteGrant.value && running.value) applyMode(requested, true)
+                if (running.value) applyMode(requested)
               }
         } catch (e: IOException) {
           elapsed = null
@@ -198,14 +184,7 @@ internal object Sharing {
   }
 
   @Synchronized
-  fun choose(value: Mode) {
-    remoteGrant.value = null
-    storage.edit().putString("networkMode", value.name).apply()
-    applyMode(value, false)
-  }
-
-  private fun applyMode(value: Mode, remote: Boolean) {
-    remoteMode.value = remote
+  private fun applyMode(value: Mode) {
     if (mode.value == value) return
     mode.value = value
     if (running.value) {
@@ -301,11 +280,7 @@ internal object Sharing {
           addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
     return NotificationCompat.Builder(app, UninitializedApp.STATUS_CHANNEL_ID)
-        .setContentTitle(
-            if (remoteGrant.value != null || diagnostics.value)
-                app.getString(R.string.ml_managed_notice)
-            else "Monite Link"
-        )
+        .setContentTitle("Monite Link")
         .setSmallIcon(R.drawable.ic_notification)
         .setContentText(
             app.getString(state.value.takeIf { it != 0 } ?: R.string.ml_connecting) +
@@ -465,8 +440,6 @@ internal object Sharing {
               dismissStop()
               address.value = null
               closeFlows()
-              remoteGrant.value = null
-              diagnostics.value = false
               reporter?.cancelAndJoin()
               stopShare = null
               runCatching {
@@ -479,8 +452,6 @@ internal object Sharing {
               cm.bindProcessToNetwork(null)
               if (paired.value && since.value != 0L) runCatching { LinkApi.beat(false, "") }
               running.value = false
-              remoteMode.value = false
-              mode.value = localMode()
               updateNetworkMode()
             }
           }
@@ -492,8 +463,6 @@ internal object Sharing {
     userStopped.value = true
     dismissStop()
     reconnect.set(false)
-    remoteGrant.value = null
-    diagnostics.value = false
     address.value = null
     job?.cancel()
     closeFlows()

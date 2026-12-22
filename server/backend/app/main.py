@@ -309,21 +309,23 @@ def report_status(body: live.SignedReport, db: DB):
         if not device or device.state != "enabled":
             live.forget(owner)
             raise HTTPException(403)
-        return live.receive(owner, report)
+        return live.receive(owner, report, device.network_mode)
 
 
 @admin.post("/devices/{identifier}/network")
 def select_network(identifier: str, body: live.RequestMode, db: DB):
     with write_lock:
         device = find(db, identifier)
-        status = live.current(identifier)
-        if device.state != "enabled" or not status or status.report.grant != body.grant:
-            raise HTTPException(409, "需要手机在线并允许本次远程切换")
+        if device.state != "enabled":
+            raise HTTPException(409, "设备已暂停访问")
+        device.network_mode = body.mode
         labels = {"WIFI": "仅 Wi-Fi", "MOBILE": "仅蜂窝", "AUTO": "自动切换"}
-        audit(db, "请求网络模式 · " + labels[body.mode], device.name)
-        status.requested = body.mode
-        status.expires = now() + live.TTL
-        return {"requested": body.mode}
+        audit(db, "设置网络模式 · " + labels[body.mode], device.name)
+        status = live.current(identifier)
+        if status:
+            status.requested = body.mode if body.mode != status.report.mode else None
+            status.expires = now() + live.TTL
+        return {"requested": body.mode, "online": status is not None}
 
 
 @app.post("/api/device/heartbeat")
@@ -381,6 +383,7 @@ def device_rows(db: DB):
             note=label.note if label else "",
             state=d.state,
             ip=d.ip,
+            network_mode=d.network_mode,
             live=(status.view() if (status := live.current(d.id)) else None),
             network=d.network if d.last_seen > now() - 30 else "",
             online=bool(status) or (d.last_seen > now() - 30 and bool(d.network)),
